@@ -1,21 +1,22 @@
 [build-system]
 requires = [
-    "setuptools==78.1.1",
+    "setuptools>=78.1.1",
     "wheel",
 ]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyxel-dic"
-version = "2026.10.08"
+version = "2026.11.30"
 authors = [
   { name="JC Passieux", email="passieux@crans.org" },
 ]
 description = "Finite Element (FE) Digital Image/Volume Correlation (DIC/DVC) library for experimental mechanics"
 readme = "README.md"
-requires-python = ">=3.7"
+requires-python = ">=3.9"
 classifiers = [
     "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: CeCILL License",
     "Operating System :: OS Independent",
 ]
 dependencies = [
@@ -33,3 +34,6 @@ license = {file = "LICENSE"}
 [project.urls]
 "Homepage" = "https://github.com/jcpassieux/pyxel"
 "Bug Tracker" = "https://github.com/jcpassieux/pyxel/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -7,7 +7,7 @@
     Analyse only one image with a INP Qua4 mesh in m.
 
 """
-
+# %%
 import pyxel as px
 import matplotlib.pyplot as plt
 
@@ -45,7 +45,7 @@ m.Connectivity()
 m.DICIntegration(cam)
 
 # %% Do Correlation
-U0 = px.MultiscaleInit(f, g, m, cam, scales=[3, 2, 1])
+U0, _ = px.DISFlowInit(f, g, m, cam)
 U, res = px.Correlate(f, g, m, cam, U0=U0)
 
 # %%  Post-processing

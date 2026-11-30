@@ -12,7 +12,8 @@ PYthon library for eXperimental mechanics using Finite ELements
 import os
 import numpy as np
 import scipy.sparse.linalg as splalg
-import scipy.sparse as sps 
+import scipy.sparse as sps
+import scipy.ndimage as ndi
 from .image import Image
 from .camera import Camera, CameraVol
 from .mesher import StructuredMesh, TetraMeshBox
@@ -789,7 +790,7 @@ def CorrelateTimeIncr(m, f, imagefile, imnums, cam, scales):
     return UU
 
 
-def DISFlowInit(imf, img, m=None, cam=None, meth='MEDIUM', UV0=None):
+def DISFlowInit(imf, img, m=None, cam=None, meth='MEDIUM', UV0=None, median=True):
     """
     Compute initial guess using OpenCV DISFlow routine
 
@@ -843,13 +844,9 @@ def DISFlowInit(imf, img, m=None, cam=None, meth='MEDIUM', UV0=None):
         return U, V
     else:
         u, v = cam.P(m.n[:, 0], m.n[:, 1])
-        fp = imf.Copy()
-        fp.pix = U
-        fp.BuildInterp()
-        du = fp.Interp(u, v)
-        fp.pix = V
-        fp.BuildInterp()
-        dv = fp.Interp(u, v)
+        coords = [v, u]
+        du = ndi.map_coordinates(U, coords, order=1, mode='nearest')
+        dv = ndi.map_coordinates(V, coords, order=1, mode='nearest')
         Xdx, Ydy = cam.Pinv(u+du, v+dv)
         Ux = Xdx - m.n[:, 0]
         Uy = Ydy - m.n[:, 1]
@@ -858,7 +855,8 @@ def DISFlowInit(imf, img, m=None, cam=None, meth='MEDIUM', UV0=None):
         u = np.zeros(m.ndof)
         u[m.conn[:, 0]] = Ux
         u[m.conn[:, 1]] = Uy
-        u = m.MedianFilter(u)
+        if median:
+            u = m.MedianFilter(u)
         return u, UV
    
 def DISFlowSeries(filename, imnums, m=None, cam=None, meth='MEDIUM'):

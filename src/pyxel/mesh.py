@@ -4719,6 +4719,56 @@ class Mesh:
                     F[self.conn[nodes, ldi[1][j][0]]] += ldi[1][j][1]
         return F
 
+    def ABQBCINPInclude(self, bc_nodes, UU):
+        """
+        Writing files to include in an INP file of Abaqus.
+
+        Parameters
+        ----------
+        bc_nodes: NUMPY.ARRAY 
+            vector of nodes index (starts at 0)
+            (implicit assumption Abaqus numbering starts at 1)
+
+        UU: NUMPY.ARRAY (ndof x ntime)
+            vertical stack of dof vectors
+
+        Writes two files:
+        ** =========== Amplitudes before the step definition ==========
+        *Include, input=abq_amplitudes.inp
+        ** ==================== BCs in the step =======================
+        *Include, input=abq_bc.inp
+        """
+        def amplitude_string(num, time, *dtimes):
+            sout = ''
+            for c, dtime in enumerate(dtimes, start=1):
+                sout += '*Amplitude, name=A%d_U%d\n' % (num, c)
+                for j in range(len(time)):
+                    sout += '%d, %2.6e, ' % (time[j], dtime[j])
+                sout = sout[:-2] + '\n '
+            return sout
+
+        # if one single displacement = 1 time step/
+        if len(UU.shape) == 1:
+            UU = UU[np.newaxis].T
+
+        time = np.arange(UU.shape[1])
+        ampl = ''
+        for ni in bc_nodes:
+            dtimes = [UU[self.conn[ni, d], :] for d in range(self.dim)]
+            ampl += amplitude_string(ni+1, time, *dtimes)
+
+        with open("abq_amplitudes.inp", "w") as file:
+            file.write(ampl)
+
+        bcs = ''
+        for ni in bc_nodes:
+            for d in range(self.dim):
+                bcs += '*Boundary, amplitude=A%d_U%d\n %d, %d, %d, 1.0\n' % (ni+1, d+1, ni+1, d+1, d+1)
+
+        with open("abq_bc.inp", "w") as file:
+            file.write(bcs)
+
+
     def ApplyPeriodicBC(self, K, eps, pairs):
         """
         Applying Periodic Boundary Conditions (PBC) using penalty.

@@ -78,6 +78,11 @@ cam0.PlotLocalCoordinate(board, wait=200)
 cam0.PlotParams()
 cam1.PlotParams()
 
+# Remove high error images to improve reprojection error
+cam0.PlotProjErrors()
+cam0.RemoveImgHighErrors(1.5)
+cam0.Calibrate(board)
+
 # %% Other methods (StereoRig class)
 # Plot calibration parameters
 rig.PlotParams()

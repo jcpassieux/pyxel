@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: pyxel-dic
-Version: 2026.10.8
+Version: 2026.11.25
 Summary: Finite Element (FE) Digital Image/Volume Correlation (DIC/DVC) library for experimental mechanics
 Home-page: https://github.com/jcpassieux/pyxel
 Author: Jean-Charles Passieux
@@ -89,7 +89,6 @@ Requires-Dist: meshio
 Requires-Dist: opencv-python
 Requires-Dist: gmsh
 Requires-Dist: scikit-image
-Requires-Dist: interpylate
 
 # pyxel
 
