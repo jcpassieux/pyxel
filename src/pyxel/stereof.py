@@ -20,15 +20,19 @@ from scipy.ndimage import map_coordinates
 class StereOF:
     def __init__(self, rig, imfiles, mask):
         """ mask defining the ZOI (1 in, 0 out)"""
-        self.rig = rig
-        # x0: positions of integ. points in reference cam image at reference time
-        row_mask, col_mask = np.where(mask.pix)
-        self.x_c0_t0 = np.c_[col_mask, row_mask].astype('float32')
         self.imfiles = imfiles
         self.windowsize = 13
         self.finestscale = 0
         self.stepsize = 1
         self.meth = 'fine'
+        # if mask is None:
+        #     mask = px.Image(self.imfiles[0] % 0).Load()
+        #     mask.pix = 0*mask.pix + 1
+        self.rig = rig
+        # x0: positions of integ. points in reference cam image at reference time
+        row_mask, col_mask = np.where(mask.pix)
+        self.x_c0_t0 = np.c_[col_mask, row_mask].astype('float32')
+
 
     def _OF(self, imf, img):
         if self.meth == 'MEDIUM':

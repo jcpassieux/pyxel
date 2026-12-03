@@ -1,7 +1,7 @@
+AUTHORS
 LICENSE
 README.md
 pyproject.toml
-setup.cfg
 src/pyxel/__init__.py
 src/pyxel/bspline_patch.py
 src/pyxel/bspline_routines.py

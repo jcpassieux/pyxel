@@ -16,15 +16,12 @@ from scipy.spatial.transform import Rotation
 from scipy.optimize import least_squares
 
 
-def ProgressBar(percent):
-    width = 40
-    left = width * percent // 100
-    right = width - left
-    tags = "█" * int(np.round(left))
-    spaces = " " * int(np.round(right))
-    percents = f"{percent:.0f}%"
-    print("\r[", tags, spaces, "]", percents, sep="", end="", flush=True)
-
+def ProgressBar(percent, width=40):
+    filled = int(round(width * percent / 100))
+    bar = "█" * filled + " " * (width - filled)
+    print(f"\r[{bar}] {percent:3.0f}%", end="", flush=True)
+    if percent >= 100:
+        print()  # retour à la ligne final
 
 def Vects2Matrix(r, t):
     R, _ = cv2.Rodrigues(r)
@@ -115,7 +112,8 @@ def BoardMask(gray):
     gray[:,gray.shape[1]-100:-1]=0
     gray[gray.shape[0]-100:-1,:]=0
     gray[:,0:100]=0
-    _, th = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY)
+    # _, th = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY)
+    _, th = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     th = cv2.morphologyEx(th, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
     contours, _ = cv2.findContours(th, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
@@ -127,7 +125,7 @@ def BoardMask(gray):
 
 
 class Board():
-    def __init__(self, board_size, board_type='chess', board_step=1, ratio=0.25, innerparams=([3, 3], [4, 7])):
+    def __init__(self, board_size, board_type='chess', board_step=1, ratio=0.25):
         """
         Parameters
         ----------
@@ -146,12 +144,6 @@ class Board():
         self.type = board_type
         self.size = np.array(board_size)
         self.step = float(board_step)
-        self.ratio = ratio
-        if self.type == 'circles_vic':
-            self.rmin = 10
-            self.rmax = 300
-            self.inner = [innerparams[0], [innerparams[0][0]+innerparams[1][0], innerparams[0][1]],
-                           [innerparams[0][0],innerparams[0][1]+innerparams[1][1]]]
 
     def GetObjPoints(self):
         """
@@ -223,7 +215,7 @@ class Board():
         ax.set_axis_off()
 
 
-    def SVGPrint(self, filename='calibration_pattern.svg', paper_size=[210, 297]):
+    def SVGPrint(self, filename='calibration_pattern.svg', paper_size=[210, 297], ratio=0.25):
         """
         Create a SVG file to print the calibration board on a printer.
 
@@ -254,7 +246,7 @@ class Board():
                         height = self.step,
                         fill="black"), ]
         elif 'circles' in self.type:
-            radius = self.ratio * self.step
+            radius = ratio * self.step
             pts = self.GetObjPoints()
             board_dim = np.array([np.max(pts[:, 0])-np.min(pts[:, 0]),
                                   np.max(pts[:, 1])-np.min(pts[:, 1])])
@@ -378,6 +370,12 @@ def BoardRotation(pts, board):
         pts[:, 0, 1] = Y.ravel()
     return pts
 
+_METHODS = {
+    "chess": "DetectPoints_chess",
+    "circles": "DetectPoints_circles",
+    "circles_vic": "DetectPoints_circlesvic",
+    "circles_vic2": "findChessboardCornersVIC",
+}
 
 class Camera:
     def __init__(self, image_dir=None):
@@ -467,6 +465,91 @@ class Camera:
                     img = cv2.morphologyEx(img, cv2.MORPH_CLOSE, mor_ex)
         return img
 
+    def DetectPoints_i(self, board, imnum, opt=None):
+        """
+        Detect board points in one single image depending on the method
+
+        Parameters
+        ----------
+        board :
+            CALIBRATION BOARD
+        imnum : INT
+            FRAME NUMBER.
+        opt : DICT, optional
+            DESCRIPTION.
+            'median': 5 for a median filter
+            'gaussian': [5, 5] for a gaussian filter
+            'adaptive_threshold'
+            'morphology_ex'
+            'cb_clustering' BOOL
+
+        Returns
+        -------
+        res : BOOL
+            True if the points were detected.
+        pts : NUMPY.ARRAY
+            GRID POINTS LOCATION size (npts x 1 x 2)
+
+        """
+        if opt is None:
+            opt = dict()
+        if 'method' not in opt.keys():
+            if board.type == 'chess':
+                opt['method'] = 'chess'
+            elif board.type == 'circles_vic':
+                opt['method'] = 'circles_vic'
+            elif board.type in ['circles', 'acircles']:
+                opt['method'] = 'circles'
+            else:
+                raise Exception('ERROR unknown board type: %s' % board.type)
+
+        method = opt['method']
+        if method not in _METHODS:
+            raise ValueError(f"'{method}' unkown, choose among {list(_METHODS)}")
+        detectpoint = getattr(self, _METHODS[method])
+
+        return detectpoint(board, imnum, opt)
+
+    def DetectPoints(self, board, opt=None):
+        """
+        Detect board points in the whole image sequence
+
+        Parameters
+        ----------
+        board : BOARD
+            DESCRIPTION.
+            
+        opt : DICT, optional
+            'median': 5 for a median filter
+            'gaussian': [5, 5] for a gaussian filter
+            'adaptive_threshold'
+            'morphology_ex' 
+            'cb_clustering' : special algo for circles grid detection. More robust to perspective 
+                              distortions but much more sensitive to background clutter. 
+            'method' : 'chess' : chessboards using cv2.findChessboardCorners
+                        'circles' : symmetric circle grids using cv2.findCirclesGrid
+                        'acircles' : asymmetric circle grids using cv2.findCirclesGrid
+                        'circlesvic' : Correlated-like grids with dots in 3 circles for local csys. FOR JN!!
+                        'circlesvic2' : Like 'circlevic' but using only the central circles
+                        The default is None, automatic choice based on the board type.
+            'cb_orientation' : if True, corrects the orientation of the board such that the origin
+                               of the board coord system is in the top left corner.
+            'eps' : cv2.TERM_CRITERIA_EPS, default 0.001
+            'maxiter' : cv2.TERM_CRITERIA_MAX_ITER, default 30
+        """        
+        print('Detecting Points in Images...')
+        imgpoints = []
+        nimg = len(self.filenames)
+        images_working = []
+        for imnum in range(nimg):
+            ProgressBar(100*(imnum+1)/nimg)
+            res, pts = self.DetectPoints_i(board, imnum, opt)
+            if res:
+                imgpoints.append(pts.astype('float32'))
+                images_working += [imnum,]
+        self.imgpoints = imgpoints
+        self.img_frame_id = np.array(images_working)
+        print(' > Score: %3.0f %%' % (len(self.img_frame_id)/nimg*100, ))
 
     def IdentifyMarkers(W):
         """A partir des 3 points blancs detectes (ordre quelconque), retrouve
@@ -494,9 +577,29 @@ class Camera:
         the extreme corners of the grid (the markers define the origin and
         the two axes, and the corner-to-corner distances are used to infer
         the grid pitch in pixels).
+
+        options :
+        'rmin': minimal radius in pixels
+        'rmax': maximal radius in pixels
+        'innerparams': ??
+
         """
-        d_min = board.rmin*2
-        d_max = board.rmax*2
+        if 'rmin' not in opt.keys():
+            rmin = 10
+        else:
+            rmin = opt['rmin']
+        if 'rmax' not in opt.keys():
+            rmax = 100
+        else:
+            rmax = opt['rmax']
+        if 'innerparams' not in opt.keys():
+            innerparams = ([2, 2], [4, 7])
+        else:
+            innerparams = opt['innerparams']
+
+        inner = [innerparams[0], [innerparams[0][0]+innerparams[1][0], innerparams[0][1]],
+                        [innerparams[0][0],innerparams[0][1]+innerparams[1][1]]]
+
         gray = self.GetImage(imnum, opt)
         gray_raw = self.GetImage(imnum, dict())
 
@@ -505,8 +608,8 @@ class Camera:
         masked_raw = np.where(mask > 0, gray_raw, 128).astype('uint8')
 
         params = cv2.SimpleBlobDetector_Params()
-        params.minArea = 3.14*d_min**2/4
-        params.maxArea = 3.14*d_max**2/4
+        params.minArea = 3.14*rmin**2
+        params.maxArea = 3.14*rmax**2
         params.filterByColor = True
         params.blobColor = 0
         params.filterByConvexity = True
@@ -524,16 +627,8 @@ class Camera:
         # (generally dark) grid dots: detect them directly by color rather
         # than by local contrast ranking, which is fragile in the presence
         # of background clutter.
-        wparams = cv2.SimpleBlobDetector_Params()
-        wparams.minArea = 3.14*d_min**2/4
-        wparams.maxArea = 3.14*d_max**2/4
-        wparams.filterByColor = True
-        wparams.blobColor = 255
-        wparams.filterByConvexity = True
-        wparams.minCircularity = 0.5
-        wparams.filterByInertia = False
-        wparams.minInertiaRatio = 0.1
-        wdetector = cv2.SimpleBlobDetector_create(wparams)
+        params.blobColor = 255
+        wdetector = cv2.SimpleBlobDetector_create(params)
         wkeypoints = wdetector.detect(masked_raw)
 
         if len(wkeypoints) != 3:
@@ -560,9 +655,9 @@ class Camera:
         
         nrows, ncols = int(board.size[1]), int(board.size[0])
         grid_rc = np.array([[r, c] for r in range(nrows) for c in range(ncols)], dtype='float32')
-        Xb, row_pt, col_pt = IdentifyMarkers(X3)
+        Xb, col_pt, row_pt = IdentifyMarkers(X3)
 
-        obj_pts = np.array(board.inner, dtype='float32')
+        obj_pts = np.array(inner, dtype='float32')
         img_pts = np.array([Xb, row_pt, col_pt], dtype='float32')
     
         def FitAndMatch(obj_src, img_dst, radius, ransac_thresh=None):
@@ -591,7 +686,7 @@ class Camera:
     
         # passe 1 : transformation affine grossiere a partir des 3 reperes
         matched1, ok1 = FitAndMatch(obj_pts, img_pts, radius=35.0)
-        if matched1 is None or ok1.sum() < 20:
+        if matched1 is None or ok1.sum() < 0.2*np.prod(board.size):
             return False, None
 
         # passe 2 : homographie affinee sur les points apparies en passe 1
@@ -606,76 +701,18 @@ class Camera:
         if matched3 is None:
             matched3, ok3 = matched2, ok2
 
-        if (~ok3).sum() > 50:
+        if (~ok3).sum() > 0.5*np.prod(board.size):
             return False, None
     
         pts = matched3.reshape(-1, 1, 2).astype('float32')
-        crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.01)
-        try:
-            pts[ok3] = cv2.cornerSubPix(gray, pts[ok3].copy(), (9, 9), (-1, -1), crit)
-        except cv2.error:
-            pass
+        # crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.01)
+        # try:
+        #     pts[ok3] = cv2.cornerSubPix(gray, pts[ok3].copy(), (9, 9), (-1, -1), crit)
+        # except cv2.error:
+        #     pass
         return True, pts
 
-    def DetectPoints_i(self, board, imnum, opt=False):
-        """
-        Detect board points in image i
-
-        Parameters
-        ----------
-        board :
-            CALIBRATION BOARD
-        imnum : INT
-            FRAME NUMBER.
-        opt : DICT, optional
-            DESCRIPTION.
-            'median': 5 for a median filter
-            'gaussian': [5, 5] for a gaussian filter
-            'adaptive_threshold'
-            'morphology_ex'
-            'cb_clustering' BOOL
-
-        Returns
-        -------
-        res : BOOL
-            True if the points were detected.
-        pts : NUMPY.ARRAY
-            GRID POINTS LOCATION
-
-        """
-        img = self.GetImage(imnum, opt)
-        criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
-        if not opt:
-            opt = dict()
-        if board.type == 'chess':
-            # ##### CHESSBOARDS ##### #
-            res, pts = cv2.findChessboardCorners(img, board.size)
-            if res:
-                pts = cv2.cornerSubPix(img, pts, (4, 4), (-1, -1), criteria)
-
-        elif board.type == 'circles_vic':
-            # ##### CORRELATED BOARDS ##### #
-            res, pts = self.findChessboardCornersVIC(board, imnum, opt)
-
-        elif board.type in ['circles', 'acircles']:
-            # ##### CIRCLE GRIDS ##### #
-            if board.type == 'circles':
-                flags = cv2.CALIB_CB_SYMMETRIC_GRID
-            elif board.type == 'acircles':
-                flags = cv2.CALIB_CB_ASYMMETRIC_GRID
-            if 'cb_clustering' in opt.keys():
-                if opt['cb_clustering']:
-                    flags += cv2.CALIB_CB_CLUSTERING
-            res, pts = cv2.findCirclesGrid(img, board.size, flags=(flags))
-            if not res:
-                res, pts = cv2.findCirclesGrid(img, board.size[::-1], flags=(flags))
-            if res:
-                pts = cv2.cornerSubPix(img, pts, (4, 4), (-1, -1), criteria)
-        else:
-            raise Exception('ERROR unknown pattern type: %s' % board.type)
-        return res, pts
-
-    def DetectPoints_circles(self, board, img, opt=False):
+    def DetectPoints_circles(self, board, imnum, opt=False):
         """
         Detect board points in one image
 
@@ -683,16 +720,15 @@ class Camera:
         ----------
         board :
             CALIBRATION BOARD
-        img : INT or NUMPY.ARRAY
-            FRAME NUMBER or (preprocessed) graylevel IMAGE
+        img : INT 
+            FRAME NUMBER 
         opt : see DetectPoints
 
         """
-        if type(img) is int:
-            img = self.GetImage(img, opt)
-        if board.type not in ['circles', 'acircles']:
+        img = self.GetImage(imnum, opt)
+        if 'circles' not in board.type:
             raise Exception('Circles grid required, but %s given' % board.type)
-        if board.type == 'circles':
+        if board.type in ('circles', 'circles_vic'):
             flags = cv2.CALIB_CB_SYMMETRIC_GRID
         elif board.type == 'acircles':
             flags = cv2.CALIB_CB_ASYMMETRIC_GRID
@@ -700,26 +736,22 @@ class Camera:
             if opt['cb_clustering']:
                 flags += cv2.CALIB_CB_CLUSTERING
         res, pts = cv2.findCirclesGrid(img, board.size, flags=(flags))
+        # (npts, 1, 2) -> (npts, 2)  =>  pts2d = pts.reshape(-1, 2)
+        # (npts, 2) -> (npts, 1, 2)  =>  pts3d = pts.reshape(-1, 1, 2)
+        pts = pts.reshape(-1, 1, 2)
         if not res:
-            res, pts = cv2.findCirclesGrid(
-                img, board.size[::-1], flags=(flags))
+            res, pts = cv2.findCirclesGrid(img, board.size[::-1], flags=(flags))
         if res:
-            cvcode = cv2.TERM_CRITERIA_MAX_ITER + cv2.TERM_CRITERIA_EPS
-            if 'maxiter' not in opt.keys():
-                maxiter = 30
-            else:
-                maxiter = opt['maxiter']
-            if 'eps' not in opt.keys():
-                eps = 0.001
-            else:
-                eps = opt['eps']
-            criteria = (cvcode, maxiter, eps)
+            criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
             pts = cv2.cornerSubPix(img, pts, (4, 4), (-1, -1), criteria)
-            if opt['cb_orientation']:
+            if 'cb_orientation' in opt.keys():
+                if opt['cb_orientation']:
+                    pts = BoardRotation(pts, board)
+            else:
                 pts = BoardRotation(pts, board)
         return res, pts
 
-    def DetectPoints_chess(self, board, img, opt={}):
+    def DetectPoints_chess(self, board, imnum, opt={}):
         """
         Detect board points in one image
 
@@ -727,13 +759,12 @@ class Camera:
         ----------
         board :
             CALIBRATION BOARD
-        img : INT or NUMPY.ARRAY
-            FRAME NUMBER or (preprocessed) graylevel IMAGE
+        img : INT 
+            FRAME NUMBER 
         opt : see DetectPoints
 
         """
-        if type(img) is int:
-            img = self.GetImage(img, opt)
+        img = self.GetImage(imnum, opt)
         if board.type != 'chess':
             raise Exception('Chessboard required, but %s given' % board.type)
 
@@ -767,8 +798,8 @@ class Camera:
         ----------
         board :
             CALIBRATION BOARD
-        img : INT or NUMPY.ARRAY
-            FRAME NUMBER or (preprocessed) graylevel IMAGE
+        img : INT 
+            FRAME NUMBER 
         opt : see DetectPoints
 
         """
@@ -795,6 +826,9 @@ class Camera:
                 eps = opt['eps']
             criteria = (cvcode, maxiter, eps)
             pts = cv2.cornerSubPix(img, pts, (4, 4), (-1, -1), criteria)
+            # (npts, 1, 2) -> (npts, 2)  =>  pts2d = pts.reshape(-1, 2)
+            # (npts, 2) -> (npts, 1, 2)  =>  pts3d = pts.reshape(-1, 1, 2)
+            pts = pts.reshape(-1, 1, 2)
             if opt['cb_orientation']:
                 # open again the image but without filtering
                 gray = self.GetImage(imnum, dict())
@@ -819,74 +853,6 @@ class Camera:
                     pts[:, 0, 1] = np.rot90(pts[:, 0, 1].reshape(
                         board.size[::-1]), k=2).ravel()
         return res, pts
-
-    def DetectPoints(self, board, opt=None):
-        """
-        Detect board points in the whole image sequence
-
-        Parameters
-        ----------
-        board : BOARD
-            DESCRIPTION.
-            
-        opt : DICT, optional
-            'median': 5 for a median filter
-            'gaussian': [5, 5] for a gaussian filter
-            'adaptive_threshold'
-            'morphology_ex' 
-            'cb_clustering' : special algo for circles grid detection. More robust to perspective 
-                              distortions but much more sensitive to background clutter. 
-            'method' : 'chess' : chessboards using cv2.findChessboardCorners
-                        'circles' : symmetric circle grids using cv2.findCirclesGrid
-                        'acircles' : asymmetric circle grids using cv2.findCirclesGrid
-                        'circlesvic' : Correlated-like grids with dots in 3 circles for local csys. FOR JN!!
-                        'circlesvic2' : Like 'circlevic' but using only the central circles
-                        The default is None, automatic choice based on the board type.
-            'cb_orientation' : if True, corrects the orientation of the board such that the origin
-                               of the board coord system is in the top left corner.
-            'eps' : cv2.TERM_CRITERIA_EPS, default 0.001
-            'maxiter' : cv2.TERM_CRITERIA_MAX_ITER, default 30
-        """
-
-        print('Detecting Points in Images...')
-
-        # setting default options if not provided
-        if opt is None:
-            opt = dict()
-
-        if 'cb_orientation' not in opt.keys():
-            opt['cb_orientation'] = True
-        if 'cb_clustering' not in opt.keys():
-            opt['cb_clustering'] = True
-        if 'eps' not in opt.keys():
-            opt['eps'] = 0.001
-        if 'maxiter' not in opt.keys():
-            opt['maxiter'] = 30
-        if 'method' not in opt.keys():
-            opt['method'] = board.type
-
-        imgpoints = []
-        nimg = len(self.filenames)
-        images_working = []
-        for imnum in range(nimg):
-            ProgressBar(100*(imnum+1)/nimg)
-            img = self.GetImage(imnum, opt)
-            if opt['method'] in ['circles', 'acircles']:
-                res, pts = self.DetectPoints_circles(board, img, opt)
-            elif opt['method'] in ('circlesvic', 'circles_vic'):
-                res, pts = self.findChessboardCornersVIC(board, imnum, opt)
-            elif opt['method'] == 'circlesvic2':
-                res, pts = self.DetectPoints_circlesvic2(board, img, opt)
-            elif opt['method'] == 'chess':
-                res, pts = self.DetectPoints_chess(board, img, opt)
-            else:
-                raise Exception('Unknown detection method')
-            if res:
-                imgpoints.append(pts.astype('float32'))
-                images_working += [imnum,]
-        self.imgpoints = imgpoints
-        self.img_frame_id = np.array(images_working)
-        print(' > Score: %3.0f %%' % (len(self.img_frame_id)/nimg*100, ))
 
     def PlotDetectedPoints_i(self, board, imnum):
         img = self.GetImage(imnum)
@@ -1344,9 +1310,13 @@ class StereoRig():
             ax.plot(pts3d[:, 0], pts3d[:, 1], pts3d[:, 2], 'o', alpha=alpha)
             alpha = 0.2
         if cam_centers:
-            plt.plot(0, 0, 0, 'ko')
-            cc = np.linalg.solve(
-                self.params['Transformation'], np.array([[0, 0, 0, 1]]).T)
+            r0 = self.params['Rotation']
+            t0 = self.params['Translation']
+            T0 = Vects2Matrix(r0, t0)
+            cc = np.linalg.solve(T0, np.array([[0, 0, 0, 1]]).T)
+            plt.plot(cc[0], cc[1], cc[2], 'ko')
+            T1 = self.params['Transformation'] @ T0
+            cc = np.linalg.solve(T1, np.array([[0, 0, 0, 1]]).T)
             plt.plot(cc[0], cc[1], cc[2], 'ro')
         aa = plt.axis()
         amax = max(max(aa[1]-aa[0], aa[3]-aa[2]), aa[5]-aa[4])/2

@@ -1,9 +1,7 @@
 Metadata-Version: 2.4
 Name: pyxel-dic
-Version: 2026.11.25
+Version: 2026.11.30
 Summary: Finite Element (FE) Digital Image/Volume Correlation (DIC/DVC) library for experimental mechanics
-Home-page: https://github.com/jcpassieux/pyxel
-Author: Jean-Charles Passieux
 Author-email: JC Passieux <passieux@crans.org>
 License: 
           CeCILL FREE SOFTWARE LICENSE AGREEMENT
@@ -79,9 +77,12 @@ License:
 Project-URL: Homepage, https://github.com/jcpassieux/pyxel
 Project-URL: Bug Tracker, https://github.com/jcpassieux/pyxel/issues
 Classifier: Programming Language :: Python :: 3
+Classifier: License :: OSI Approved :: CEA CNRS Inria Logiciel Libre License, version 2.1 (CeCILL-2.1)
 Classifier: Operating System :: OS Independent
-Requires-Python: >=3.7
+Requires-Python: >=3.9
 Description-Content-Type: text/markdown
+License-File: LICENSE
+License-File: AUTHORS
 Requires-Dist: numpy
 Requires-Dist: scipy
 Requires-Dist: matplotlib
@@ -89,6 +90,7 @@ Requires-Dist: meshio
 Requires-Dist: opencv-python
 Requires-Dist: gmsh
 Requires-Dist: scikit-image
+Dynamic: license-file
 
 # pyxel
 
