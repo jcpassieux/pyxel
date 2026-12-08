@@ -273,12 +273,12 @@ class Board():
 
 def PlotLocalCoordinates(board, img, points):
     points = np.int32(points)
-    cv2.arrowedLine(img, tuple(points[0,0]), tuple(points[3,0]), (255,0,0), 3, tipLength=0.05)
-    cv2.arrowedLine(img, tuple(points[0,0]), tuple(points[board.size[0]*3,0]), (255,0,0), 3, tipLength=0.05)
-    cv2.circle(img, tuple(points[0,0]), 8, (0,255,0), 3)
-    cv2.putText(img, '0,0', (points[0,0,0]-35, points[0,0,1]-15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2, cv2.LINE_AA)
-    cv2.putText(img, 'X', (points[3,0,0]-25, points[3,0,1]-15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2, cv2.LINE_AA)
-    cv2.putText(img, 'Y', (points[board.size[0]*3,0,0]-25, points[board.size[0]*3,0,1]-15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2, cv2.LINE_AA)
+    cv2.arrowedLine(img, tuple(points[0]), tuple(points[3]), (255,0,0), 3, tipLength=0.05)
+    cv2.arrowedLine(img, tuple(points[0]), tuple(points[board.size[0]*3]), (255,0,0), 3, tipLength=0.05)
+    cv2.circle(img, tuple(points[0]), 8, (0,255,0), 3)
+    cv2.putText(img, '0,0', (points[0,0]-35, points[0,1]-15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2, cv2.LINE_AA)
+    cv2.putText(img, 'X', (points[3,0]-25, points[3,1]-15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2, cv2.LINE_AA)
+    cv2.putText(img, 'Y', (points[board.size[0]*3,0]-25, points[board.size[0]*3,1]-15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2, cv2.LINE_AA)
     return img
 
 # code https://www.kaggle.com/code/danielwe14/stereocamera-calibration-with-opencv
@@ -704,13 +704,15 @@ class Camera:
         if (~ok3).sum() > 0.5*np.prod(board.size):
             return False, None
     
-        pts = matched3.reshape(-1, 1, 2).astype('float32')
+        if len(matched3.shape) == 3:
+            matched3 = matched3.reshape(-1, 2)
+        
         # crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.01)
         # try:
         #     pts[ok3] = cv2.cornerSubPix(gray, pts[ok3].copy(), (9, 9), (-1, -1), crit)
         # except cv2.error:
         #     pass
-        return True, pts
+        return True, matched3.astype('float32')
 
     def DetectPoints_circles(self, board, imnum, opt=False):
         """
@@ -749,6 +751,8 @@ class Camera:
                     pts = BoardRotation(pts, board)
             else:
                 pts = BoardRotation(pts, board)
+        if len(pts.shape) == 3:  # opencv v4 (old)
+            pts = pts.reshape(-1, 2)
         return res, pts
 
     def DetectPoints_chess(self, board, imnum, opt={}):
@@ -786,6 +790,8 @@ class Camera:
                     pts = BoardRotation(pts, board)
             else:
                 pts = BoardRotation(pts, board)
+        if len(pts.shape) == 3:  # opencv v4 (old)
+            pts = pts.reshape(-1, 2)
         return res, pts
 
     def DetectPoints_circlesvic(self, board, imnum, opt=None):
@@ -852,6 +858,8 @@ class Camera:
                         board.size[::-1]), k=2).ravel()
                     pts[:, 0, 1] = np.rot90(pts[:, 0, 1].reshape(
                         board.size[::-1]), k=2).ravel()
+        if len(pts.shape) == 3:  # opencv v4 (old)
+            pts = pts.reshape(-1, 2)
         return res, pts
 
     def PlotDetectedPoints_i(self, board, imnum):
@@ -980,7 +988,7 @@ class Camera:
 
         # Estimating reprojection error
         imgp = np.array(self.imgpoints)
-        imgp = imgp.reshape((imgp.shape[0], imgp.shape[1], imgp.shape[3]))
+        # imgp = imgp.reshape((imgp.shape[0], imgp.shape[1], imgp.shape[3]))  # new opencv 5
         N = imgp.shape[0]
         imgpNew = []
         for i in range(N):

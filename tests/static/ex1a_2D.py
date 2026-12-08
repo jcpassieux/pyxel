@@ -4,7 +4,7 @@ Created on Fri Nov 18 13:25:49 2022
 
 @author: passieux
 """
-
+# %%
 import os
 import numpy as np
 import pyxel as px
